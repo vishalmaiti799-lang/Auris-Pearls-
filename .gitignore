@@ -1,0 +1,15 @@
+# Dependencies & build caches
+node_modules/
+.cache/
+dist/
+build/
+
+# Environment & secrets
+.env
+.env.*
+
+# OS & editor temporary files
+.DS_Store
+Thumbs.db
+*.log
+*.tmp

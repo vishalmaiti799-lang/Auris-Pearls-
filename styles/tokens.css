@@ -1,0 +1,36 @@
+/* ==========================================================================
+   AURIS & PEARL — Light Luxury Design System Tokens
+   ========================================================================== */
+:root {
+  /* Preferred Warm Light Luxury Palette */
+  --color-ivory: #F8F5EF;
+  --color-ivory-pure: #FCFBF8;
+  --color-champagne: #E9DDC8;
+  --color-beige: #EDE5D9;
+  --color-gold: #B99A62;
+  --color-gold-deep: #9B7D48;
+  --color-taupe: #A99A88;
+  --color-charcoal: #332F2A;
+  --color-charcoal-soft: #5A534B;
+  --color-sage: #A7AA95;
+
+  /* Borders & Subtle Shadows */
+  --border-hairline: 1px solid rgba(169, 154, 136, 0.28);
+  --border-gold: 1px solid rgba(185, 154, 98, 0.45);
+  --shadow-soft: 0 10px 35px rgba(51, 47, 42, 0.05);
+  --shadow-elevated: 0 24px 60px rgba(51, 47, 42, 0.12);
+
+  /* Typography */
+  --font-serif: 'Cormorant Garamond', Georgia, serif;
+  --font-sans: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Spacing & Layout */
+  --container-max: 1360px;
+  --header-height: 80px;
+  --announcement-height: 36px;
+
+  /* Transitions */
+  --ease-luxury: cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-fast: 0.28s var(--ease-luxury);
+  --transition-slow: 0.85s var(--ease-luxury);
+}
