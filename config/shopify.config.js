@@ -14,8 +14,8 @@
  */
 export const SHOPIFY_CONFIG = {
   storeDomain: 'wu1in1-0p.myshopify.com',
-  storefrontAccessToken: '', // Public Storefront API access token (never use shpat_ Admin API tokens)
-  apiVersion: '2025-01',
+  storefrontAccessToken: '8fe8a7c424d11383ba8c4080d845e649',
+  apiVersion: '2026-10',
   currencyCode: 'INR',
 };
 

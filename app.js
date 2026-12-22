@@ -1645,14 +1645,20 @@ router();
 if (isShopifyConfigured()) {
   fetchShopifyCatalogue()
     .then((data) => {
+      let updated = false;
       if (data?.products?.length) {
         PRODUCTS = data.products;
+        updated = true;
       }
-      if (data?.collections?.length) {
-        COLLECTIONS = data.collections;
+      const liveCollections = (data?.collections || []).filter((c) => c.id !== 'frontpage' && c.image);
+      if (liveCollections.length) {
+        COLLECTIONS = liveCollections;
+        updated = true;
       }
-      renderDrawers();
-      router();
+      if (updated) {
+        renderDrawers();
+        router();
+      }
     })
     .catch((err) => console.warn('Shopify sync skipped:', err.message));
 }
