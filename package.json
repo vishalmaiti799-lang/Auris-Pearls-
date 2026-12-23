@@ -1,0 +1,16 @@
+{
+  "name": "auris-pearl-migration",
+  "version": "1.0.0",
+  "description": "Bulk product migration from AURIS & PEARL catalog to Shopify",
+  "type": "module",
+  "scripts": {
+    "migrate:plan": "node scripts/migrate-products.js --plan",
+    "migrate:execute": "node scripts/migrate-products.js --execute"
+  },
+  "dependencies": {
+    "node-fetch": "^3.3.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
