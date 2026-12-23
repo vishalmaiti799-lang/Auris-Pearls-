@@ -137,16 +137,22 @@ async function findExistingProducts() {
 }
 
 // ============================================================
-// Create or Update Product
+// Create Product
 // ============================================================
 async function createProduct(product, imageUrls) {
   const mutation = `
-    mutation productCreate($input: ProductInput!) {
-      productCreate(input: $input) {
+    mutation productCreate($product: ProductCreateInput!, $media: [CreateMediaInput!]!) {
+      productCreate(product: $product, media: $media) {
         product {
           id
           handle
           title
+          variants(first: 1) {
+            nodes {
+              id
+              price
+            }
+          }
         }
         userErrors {
           field
@@ -170,46 +176,41 @@ async function createProduct(product, imageUrls) {
     ...(product.collections || []).map(c => `collection:${c}`),
   ];
 
-  const input = {
+  const productInput = {
     title: product.name,
     handle: product.handle,
     descriptionHtml: product.description,
     productType: product.category.charAt(0).toUpperCase() + product.category.slice(1),
     vendor: 'AURIS & PEARL',
-    tags: tags.join(', '),
+    tags: [...tags, 'price-pending-review'],
+    metafields: [{ namespace: 'migration', key: 'price_pending_review', value: 'true', type: 'boolean' }],
     status: 'DRAFT',
-    // Price handling: Shopify GraphQL `productCreate` requires a price.
-    // If not provided, Shopify defaults to 0.00.
-    // We explicitly set 0.00 here to indicate it requires manual entry.
-    // Note: Genuinely blank price is not supported by Shopify API.
-    variants: [{
-      title: 'Default Title',
-      price: '0.00', 
-      inventoryManagement: 'SHOPIFY',
-      inventoryPolicy: 'DENY',
-      requiresShipping: true,
-      taxable: true,
-    }],
-    seo: {
-      title: product.name,
-      description: product.description.slice(0, 320),
-    },
   };
 
-  const data = await adminGraphQL(mutation, { input });
+  const mediaInputs = imageUrls.map(url => ({ originalSource: url, mediaContentType: 'IMAGE' }));
+
+  const data = await adminGraphQL(mutation, { product: productInput, media: mediaInputs });
   const result = data.productCreate;
   
   if (result.userErrors?.length) {
     throw new Error(result.userErrors.map(e => e.message).join(', '));
   }
   
-  return result.product;
+  return {
+    ...result.product,
+    variants: result.product.variants?.length 
+      ? result.product.variants 
+      : [{ id: result.product.id, price: '0.00' }]
+  };
 }
 
+// ============================================================
+// Update Product
+// ============================================================
 async function updateProduct(productId, product, imageUrls) {
   const mutation = `
-    mutation productUpdate($input: ProductInput!) {
-      productUpdate(input: $input) {
+    mutation productUpdate($identifier: ProductIdentifierInput!, $product: ProductInput!) {
+      productUpdate(identifier: $identifier, input: $product) {
         product {
           id
           handle
@@ -237,21 +238,66 @@ async function updateProduct(productId, product, imageUrls) {
     ...(product.collections || []).map(c => `collection:${c}`),
   ];
 
-  const input = {
+  const productInput = {
     id: productId,
     title: product.name,
     descriptionHtml: product.description,
     productType: product.category.charAt(0).toUpperCase() + product.category.slice(1),
-    tags: tags.join(', '),
+    tags: [...tags, 'price-pending-review'],
+    metafields: [{ namespace: 'migration', key: 'price_pending_review', value: 'true', type: 'boolean' }],
     status: 'DRAFT',
-    images: imageUrls.map(url => ({ originalSource: url })),
     seo: {
       title: product.name,
       description: product.description.slice(0, 320),
     },
   };
 
-  const data = await adminGraphQL(mutation, { input });
+  async function updateProduct(productId, product, imageUrls) {
+  const mutation = `
+    mutation productUpdate($identifier: ProductUpdateIdentifiers!, $product: ProductUpdateInput!, $media: [CreateMediaInput!]!) {
+      productUpdate(identifier: $identifier, product: $product, media: $media) {
+        product {
+          id
+          handle
+          title
+        }
+        userErrors {
+          field
+          message
+        }
+      }
+    }
+  `;
+
+  const tags = [
+    `auris-id:${product.id}`,
+    `category:${product.category}`,
+    ...(product.gemstone ? [`gemstone:${product.gemstone}`] : []),
+    ...(product.gemstoneColor ? [`color:${product.gemstoneColor}`] : []),
+    ...(product.metal ? [`metal:${product.metal}`] : []),
+    ...(product.purity ? [`purity:${product.purity}`] : []),
+    ...(product.occasion ? [`occasion:${product.occasion}`] : []),
+    ...(product.style ? [`style:${product.style}`] : []),
+    ...(product.bestSeller ? ['best-seller'] : []),
+    ...(product.isNew ? ['new-arrival'] : []),
+    ...(product.collections || []).map(c => `collection:${c}`),
+  ];
+
+  const productInput = {
+    id: productId,
+    title: product.name,
+    descriptionHtml: product.description,
+    productType: product.category.charAt(0).toUpperCase() + product.category.slice(1),
+    tags: [...tags, 'price-pending-review'],
+    metafields: [{ namespace: 'migration', key: 'price_pending_review', value: 'true', type: 'boolean' }],
+    status: 'DRAFT',
+    seo: {
+      title: product.name,
+      description: product.description.slice(0, 320),
+    },
+  };
+
+  const data = await adminGraphQL(mutation, { identifier: { id: productId }, product: productInput, media: imageUrls.map(url => ({ originalSource: url, mediaContentType: 'IMAGE' })) });
   const result = data.productUpdate;
   
   if (result.userErrors?.length) {
@@ -430,7 +476,8 @@ async function runMigration(planOnly = false) {
   console.log('  • Prices are NOT imported (left as 0.00) — you must set them in Shopify Admin');
   console.log('  • Images will be uploaded from local Jewellery Assets folder');
   console.log('  • Duplicate detection uses "auris-id:{id}" tag and product handle');
-  console.log('  • Products are created with ACTIVE status if inStock=true');
+  console.log('  • All products created with DRAFT status for your review');
+  console.log('  • All products tagged with price-pending-review marker');
   console.log('  • All products tagged with category, gemstone, collection, etc.');
   console.log('');
 
@@ -490,9 +537,10 @@ async function runMigration(planOnly = false) {
   console.log('🔗 Next steps:');
   console.log('  1. Go to Shopify Admin → Products');
   console.log('  2. Set prices for each product (currently 0.00)');
-  console.log('  3. Review and publish products');
-  console.log('  4. Add to collections as needed');
-  console.log('  5. Test Storefront API on your website');
+  console.log('  3. Review products - they are in DRAFT status');
+  console.log('  4. Publish products when ready');
+  console.log('  5. Add to collections as needed');
+  console.log('  6. Test Storefront API on your website');
 
   return { created, updated, failed };
 }

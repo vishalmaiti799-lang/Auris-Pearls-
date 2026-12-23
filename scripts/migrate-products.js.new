@@ -141,7 +141,7 @@ async function findExistingProducts() {
 // ============================================================
 async function createProduct(product, imageUrls) {
   const mutation = `
-    mutation productCreate($input: ProductInput!) {
+    mutation productCreate($input: ProductCreateInput!) {
       productCreate(input: $input) {
         product {
           id
@@ -176,7 +176,9 @@ async function createProduct(product, imageUrls) {
     descriptionHtml: product.description,
     productType: product.category.charAt(0).toUpperCase() + product.category.slice(1),
     vendor: 'AURIS & PEARL',
-    tags: tags.join(', '),
+    tags: tags.join(', ') + ', price-pending-review',
+    media: imageUrls.map(url => ({ originalSource: url, mediaContentType: 'IMAGE' })),
+    metafields: [{ namespace: 'migration', key: 'price_pending_review', value: 'true', type: 'boolean' }],
     status: 'DRAFT',
     // Price handling: Shopify GraphQL `productCreate` requires a price.
     // If not provided, Shopify defaults to 0.00.
@@ -242,7 +244,9 @@ async function updateProduct(productId, product, imageUrls) {
     title: product.name,
     descriptionHtml: product.description,
     productType: product.category.charAt(0).toUpperCase() + product.category.slice(1),
-    tags: tags.join(', '),
+    tags: tags.join(', ') + ', price-pending-review',
+    media: imageUrls.map(url => ({ originalSource: url, mediaContentType: 'IMAGE' })),
+    metafields: [{ namespace: 'migration', key: 'price_pending_review', value: 'true', type: 'boolean' }],
     status: 'DRAFT',
     images: imageUrls.map(url => ({ originalSource: url })),
     seo: {

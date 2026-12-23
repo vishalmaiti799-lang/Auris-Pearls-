@@ -137,16 +137,28 @@ async function findExistingProducts() {
 }
 
 // ============================================================
-// Create or Update Product
+// Create Product
 // ============================================================
+/**
+ * Creates a new product in Shopify using ProductCreateInput format.
+ * All products are created as DRAFT with price-pending-review markers.
+ * Images are attached via the separate media argument.
+ * The initial variant is created without an explicit price (defaults to 0.00 in Shopify).
+ */
 async function createProduct(product, imageUrls) {
   const mutation = `
-    mutation productCreate($input: ProductCreateInput!) {
-      productCreate(input: $input) {
+    mutation productCreate($product: ProductCreateInput!, $media: [CreateMediaInput!]!) {
+      productCreate(product: $product, media: $media) {
         product {
           id
           handle
           title
+          variants(first: 1) {
+            nodes {
+              id
+              price
+            }
+          }
         }
         userErrors {
           field
@@ -156,6 +168,7 @@ async function createProduct(product, imageUrls) {
     }
   `;
 
+  // Build tags - preserve duplicate prevention and add price-pending-review marker
   const tags = [
     `auris-id:${product.id}`,
     `category:${product.category}`,
@@ -168,50 +181,60 @@ async function createProduct(product, imageUrls) {
     ...(product.bestSeller ? ['best-seller'] : []),
     ...(product.isNew ? ['new-arrival'] : []),
     ...(product.collections || []).map(c => `collection:${c}`),
+    'price-pending-review',  // Clear marker for manual price entry
   ];
 
-  const input = {
+  // Build ProductCreateInput - using the supported format for 2026-10
+  const productInput = {
     title: product.name,
     handle: product.handle,
     descriptionHtml: product.description,
     productType: product.category.charAt(0).toUpperCase() + product.category.slice(1),
     vendor: 'AURIS & PEARL',
-    tags: tags.join(', ') + ', price-pending-review',
-    media: imageUrls.map(url => ({ originalSource: url, mediaContentType: 'IMAGE' })),
-    metafields: [{ namespace: 'migration', key: 'price_pending_review', value: 'true', type: 'boolean' }],
-    status: 'DRAFT',
-    // Price handling: Shopify GraphQL `productCreate` requires a price.
-    // If not provided, Shopify defaults to 0.00.
-    // We explicitly set 0.00 here to indicate it requires manual entry.
-    // Note: Genuinely blank price is not supported by Shopify API.
-    variants: [{
-      title: 'Default Title',
-      price: '0.00', 
-      inventoryManagement: 'SHOPIFY',
-      inventoryPolicy: 'DENY',
-      requiresShipping: true,
-      taxable: true,
+    tags: tags,  // Already includes price-pending-review and all metadata tags
+    metafields: [{
+      namespace: 'migration',
+      key: 'price_pending_review',
+      value: 'true',
+      type: 'boolean',
     }],
-    seo: {
-      title: product.name,
-      description: product.description.slice(0, 320),
-    },
+    status: 'DRAFT',  // Keep as DRAFT for review before publishing
   };
 
-  const data = await adminGraphQL(mutation, { input });
+  // Build CreateMediaInput array for image attachment
+  const mediaInputs = imageUrls.map(url => ({
+    originalSource: url,
+    mediaContentType: 'IMAGE',
+  }));
+
+  const data = await adminGraphQL(mutation, { product: productInput, media: mediaInputs });
   const result = data.productCreate;
   
   if (result.userErrors?.length) {
     throw new Error(result.userErrors.map(e => e.message).join(', '));
   }
   
-  return result.product;
+  // Return product with variant info - price will be 0.00 (Shopify default when omitted)
+  return {
+    ...result.product,
+    variants: result.product.variants?.length 
+      ? result.product.variants 
+      : [{ id: result.product.id, price: '0.00' }]
+  };
 }
 
+// ============================================================
+// Update Product
+// ============================================================
+/**
+ * Updates an existing product in Shopify using ProductUpdateIdentifiers and ProductUpdateInput.
+ * All products remain in DRAFT status with price-pending-review markers.
+ * Images are attached via the separate media argument.
+ */
 async function updateProduct(productId, product, imageUrls) {
   const mutation = `
-    mutation productUpdate($input: ProductInput!) {
-      productUpdate(input: $input) {
+    mutation productUpdate($identifier: ProductUpdateIdentifiers!, $product: ProductUpdateInput!, $media: [CreateMediaInput!]!) {
+      productUpdate(identifier: $identifier, product: $product, media: $media) {
         product {
           id
           handle
@@ -225,6 +248,7 @@ async function updateProduct(productId, product, imageUrls) {
     }
   `;
 
+  // Build tags - preserve duplicate prevention and add price-pending-review marker
   const tags = [
     `auris-id:${product.id}`,
     `category:${product.category}`,
@@ -237,25 +261,34 @@ async function updateProduct(productId, product, imageUrls) {
     ...(product.bestSeller ? ['best-seller'] : []),
     ...(product.isNew ? ['new-arrival'] : []),
     ...(product.collections || []).map(c => `collection:${c}`),
+    'price-pending-review',  // Clear marker for manual price entry
   ];
 
-  const input = {
+  // Build ProductUpdateInput - using the supported format for 2026-10
+  const productInput = {
     id: productId,
     title: product.name,
     descriptionHtml: product.description,
     productType: product.category.charAt(0).toUpperCase() + product.category.slice(1),
-    tags: tags.join(', ') + ', price-pending-review',
-    media: imageUrls.map(url => ({ originalSource: url, mediaContentType: 'IMAGE' })),
-    metafields: [{ namespace: 'migration', key: 'price_pending_review', value: 'true', type: 'boolean' }],
-    status: 'DRAFT',
-    images: imageUrls.map(url => ({ originalSource: url })),
+    tags: tags,  // Already includes price-pending-review and all metadata tags
+    metafields: [{
+      namespace: 'migration',
+      key: 'price_pending_review',
+      value: 'true',
+      type: 'boolean',
+    }],
+    status: 'DRAFT',  // Keep as DRAFT for review before publishing
     seo: {
       title: product.name,
       description: product.description.slice(0, 320),
     },
   };
 
-  const data = await adminGraphQL(mutation, { input });
+  const data = await adminGraphQL(mutation, { 
+    identifier: { id: productId }, 
+    product: productInput, 
+    media: imageUrls.map(url => ({ originalSource: url, mediaContentType: 'IMAGE' })) 
+  });
   const result = data.productUpdate;
   
   if (result.userErrors?.length) {
@@ -407,7 +440,7 @@ async function runMigration(planOnly = false) {
 
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   console.log('📋 MIGRATION PLAN');
-  console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+  console.log('━━━━━━━━━━━━━━━�1━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   console.log(`  Products to CREATE: ${toCreate.length}`);
   console.log(`  Products to UPDATE: ${toUpdate.length}`);
   console.log(`  Products to SKIP:   ${toSkip.length}`);
@@ -434,7 +467,8 @@ async function runMigration(planOnly = false) {
   console.log('  • Prices are NOT imported (left as 0.00) — you must set them in Shopify Admin');
   console.log('  • Images will be uploaded from local Jewellery Assets folder');
   console.log('  • Duplicate detection uses "auris-id:{id}" tag and product handle');
-  console.log('  • Products are created with ACTIVE status if inStock=true');
+  console.log('  • All products created with DRAFT status for your review');
+  console.log('  • All products tagged with price-pending-review marker');
   console.log('  • All products tagged with category, gemstone, collection, etc.');
   console.log('');
 
@@ -462,6 +496,7 @@ async function runMigration(planOnly = false) {
       const imageUrls = await uploadProductImages(product);
       const result = await createProduct(product, imageUrls);
       console.log(`   ✅ Created: ${result.handle} (${result.id})`);
+      console.log(`      Initial variant price: ${result.variants[0]?.price || 'N/A'}`);
       created++;
     } catch (err) {
       console.error(`   ❌ Failed: ${err.message}`);
@@ -494,9 +529,10 @@ async function runMigration(planOnly = false) {
   console.log('🔗 Next steps:');
   console.log('  1. Go to Shopify Admin → Products');
   console.log('  2. Set prices for each product (currently 0.00)');
-  console.log('  3. Review and publish products');
-  console.log('  4. Add to collections as needed');
-  console.log('  5. Test Storefront API on your website');
+  console.log('  3. Review products - they are in DRAFT status');
+  console.log('  4. Publish products when ready');
+  console.log('  5. Add to collections as needed');
+  console.log('  6. Test Storefront API on your website');
 
   return { created, updated, failed };
 }
